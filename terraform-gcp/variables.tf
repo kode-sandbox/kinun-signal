@@ -86,7 +86,7 @@ variable "llm_api_key" {
 
 variable "llm_model" {
   type        = string
-  default     = "argon"
+  default     = "neon"
   description = "LLM model identifier"
 }
 

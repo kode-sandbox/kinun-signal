@@ -60,7 +60,7 @@ All functionality follows the strict specifications in `AGENTS.md` and works on 
 | `FMP_API_KEY` | Financial Modeling Prep API key. | `mock_fmp_key` (triggers realistic mock data) |
 | `LLM_API_BASE_URL` | Base URL of LLM endpoint. | `https://api.openai.com/v1` |
 | `LLM_API_KEY` | LLM API key. | `mock_llm_key` (mock fallback) |
-| `LLM_MODEL` | Model name (e.g. gpt-4o-mini). | `argon` |
+| `LLM_MODEL` | Model name (e.g. gpt-4o-mini). | `neon` |
 | `LINE_CHANNEL_ACCESS_TOKEN` | LINE Messaging API token. | `mock_line_token` (logs to console) |
 | `LINE_USER_ID` | Target LINE user ID. | `mock_line_user_id` |
 

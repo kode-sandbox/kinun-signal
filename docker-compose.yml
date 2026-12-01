@@ -14,7 +14,7 @@ services:
       FMP_API_KEY: ${FMP_API_KEY:-mock_fmp_key}
       LLM_API_BASE_URL: ${LLM_API_BASE_URL:-https://api.openai.com/v1}
       LLM_API_KEY: ${LLM_API_KEY:-mock_llm_key}
-      LLM_MODEL: ${LLM_MODEL:-argon}
+      LLM_MODEL: ${LLM_MODEL:-neon}
       LINE_CHANNEL_ACCESS_TOKEN: ${LINE_CHANNEL_ACCESS_TOKEN:-mock_line_token}
       LINE_USER_ID: ${LINE_USER_ID:-mock_line_user_id}
       RUST_LOG: info

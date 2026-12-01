@@ -13,6 +13,7 @@ database_url = "postgresql://postgres.fercjbbethixmzwdhiyr:YOUR_SUPABASE_PASSWOR
 
 # Optional External API Keys (Leave as mock_* to use Graceful Fallback mode)
 fmp_api_key               = "mock_fmp_key"
+jquants_api_key                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              = "mock_jquants_api_key"
 llm_api_base_url          = "https://api.openai.com/v1"
 llm_api_key               = "mock_llm_key"
 llm_model                 = "argon"

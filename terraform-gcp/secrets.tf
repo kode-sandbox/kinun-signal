@@ -7,6 +7,7 @@ locals {
     line_channel_secret       = var.line_channel_secret
     line_channel_access_token = var.line_channel_access_token
     line_user_id              = var.line_user_id
+    jquants_api_key           = var.jquants_api_key
     basic_auth_user           = var.basic_auth_user
     basic_auth_password       = var.basic_auth_password
   }

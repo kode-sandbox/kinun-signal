@@ -64,6 +64,13 @@ variable "fmp_api_key" {
   description = "Financial Modeling Prep API Key (defaults to mock_fmp_key for Graceful Fallback)"
 }
 
+variable "jquants_api_key" {
+  type        = string
+  sensitive   = true
+  default     = "mock_jquants_api_key"
+  description = "J-Quants API V2 Key (defaults to mock_jquants_api_key for Graceful Fallback)"
+}
+
 variable "llm_api_base_url" {
   type        = string
   default     = "https://api.openai.com/v1"

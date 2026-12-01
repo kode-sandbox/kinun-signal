@@ -21,7 +21,10 @@ RUN touch src/main.rs && \
     cargo build --release --target x86_64-unknown-linux-gnu
 
 FROM --platform=linux/amd64 debian:bookworm-slim
-RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
+# The published slim image lags Debian security updates; upgrade the
+# base packages at build time so Trivy stays green between image
+# refreshes (e.g. libpam CVE-2025-6020, zlib CVE-2026-85091).
+RUN apt-get update && apt-get upgrade -y && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /app/target/x86_64-unknown-linux-gnu/release/stock_analyst_backend /usr/local/bin/
 RUN useradd --uid 10001 --user-group --no-create-home appuser
 USER appuser

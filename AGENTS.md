@@ -7,7 +7,7 @@
 1. **省略の完全禁止**: `// TODO`, `// implement here`, `unimplemented!()` などの省略は一切禁止する。すべての関数・UIコンポーネントを最後まで完全に実装すること。
 2. **コンパイル・ビルド保証**: バックエンドは `cargo test` および `cargo check` がエラーなく通ること。フロントエンドは `npm run build` が型エラーなく通ることを必ず確認してから作業を完了すること。
 3. **Graceful Fallback（モック自動切替）の実装**: `.env` の `FMP_API_KEY`, `LLM_API_KEY`, `LINE_CHANNEL_ACCESS_TOKEN` が未設定・空文字・または `"your_..."` のような初期値である場合、エラーでクラッシュさせず、**自動的にリアルなダミーデータ（AAPLやNVDAの実際の財務規模に近い数値）を返して全フロー（DB保存・画面表示）を完走させるフォールバック処理**を各サービスクライアントに必ず実装すること。
-4. **使用LLMモデル**: 環境変数 `LLM_MODEL`（デフォルト値: `argon`）を使用すること。
+4. **使用LLMモデル**: 環境変数 `LLM_MODEL`（デフォルト値: `neon`）を使用すること。
 
 ---
 
@@ -101,7 +101,7 @@ FMP_API_KEY=mock_fmp_key
 # LLM API (OpenAI Chat Completions互換エンドポイント)
 LLM_API_BASE_URL=[https://api.openai.com/v1](https://api.openai.com/v1)
 LLM_API_KEY=mock_llm_key
-LLM_MODEL=argon
+LLM_MODEL=neon
 
 # LINE Messaging API
 LINE_CHANNEL_ACCESS_TOKEN=mock_line_token

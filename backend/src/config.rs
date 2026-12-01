@@ -49,7 +49,7 @@ impl AppConfig {
         let llm_model = env::var("LLM_MODEL")
             .ok()
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "argon".to_string());
+            .unwrap_or_else(|| "neon".to_string());
         let llm_news_model = env::var("LLM_NEWS_MODEL")
             .or_else(|_| env::var("LLM_LIGHT_MODEL"))
             .ok()

@@ -213,10 +213,9 @@ WACCと永久成長率は、提供されたCAPM自走算出値（auto_wacc, auto
             .config
             .llm_api_base_url
             .contains("generativelanguage.googleapis.com")
-            && (model_name.eq_ignore_ascii_case("argon")
-                || model_name.eq_ignore_ascii_case("algon"))
+            && model_name.eq_ignore_ascii_case("neon")
         {
-            "gemini-4-argon".to_string()
+            "gemini-4-neon".to_string()
         } else {
             model_name.to_string()
         };

@@ -350,7 +350,7 @@ mod tests {
             fmp_api_key: "mock_fmp_key".to_string(),
             llm_api_base_url: "http://localhost".to_string(),
             llm_api_key: "mock_llm_key".to_string(),
-            llm_model: "argon".to_string(),
+            llm_model: "neon".to_string(),
             llm_news_model: "flash".to_string(),
             line_channel_id: "mock_channel_id".to_string(),
             line_channel_secret: "mock_channel_secret".to_string(),

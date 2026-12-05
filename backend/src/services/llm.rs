@@ -16,6 +16,15 @@ pub struct LlmDcfParams {
     pub reasoning_ja: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RawDcfOutput {
+    pub raw_response: String,
+    pub parsed: LlmDcfParams,
+    pub auto_wacc: f64,
+    pub auto_terminal_growth: f64,
+    pub implied_growth_rate: Option<f64>,
+}
+
 #[derive(Debug, Clone)]
 pub struct LlmClient {
     http: Client,
@@ -69,8 +78,14 @@ impl LlmClient {
             return Self::fallback_dcf_params(financials);
         }
 
-        match self.call_llm_for_dcf(financials, news).await {
-            Ok(params) => params,
+        match self.infer_dcf_raw(financials, news).await {
+            Ok(raw) => {
+                let mut params = raw.parsed;
+                // Anchor WACC and Terminal Growth Rate to the self-calculated values if LLM deviates wildly
+                params.wacc = raw.auto_wacc;
+                params.terminal_growth_rate = raw.auto_terminal_growth;
+                params
+            }
             Err(err) => {
                 warn!(
                     "LLM DCF inference failed for {} ({}). Using autonomous fallback parameters.",
@@ -81,11 +96,15 @@ impl LlmClient {
         }
     }
 
-    async fn call_llm_for_dcf(
+    pub async fn infer_dcf_raw(
         &self,
         financials: &StockFinancials,
         news: &[StockNewsItem],
-    ) -> anyhow::Result<LlmDcfParams> {
+    ) -> anyhow::Result<RawDcfOutput> {
+        if self.config.is_llm_mock() {
+            anyhow::bail!("LLM_API_KEY is mock/unset; cannot execute raw DCF LLM call");
+        }
+
         let auto_ref = Self::fallback_dcf_params(financials);
 
         let system_prompt = r#"あなたはウォール街のシニア株式アナリストです。提供された米国株のYahoo Finance実財務データ・CAPM自走算出WACC・永久成長率・逆算DCF（市場織り込み成長率）・直近ニュースを分析し、10年3段階DCF法に必要な今後5年間のFCF成長率（基本・強気・弱気）、割引率（WACC）、永久成長率を推論してください。
@@ -141,11 +160,34 @@ WACCと永久成長率は、提供されたCAPM自走算出値（auto_wacc, auto
             .send_chat_completion_with_model(&self.config.llm_model, system_prompt, &user_prompt)
             .await?;
         let cleaned = sanitize_json_response(&raw_content);
-        let mut parsed: LlmDcfParams = serde_json::from_str(&cleaned)?;
-        // Anchor WACC and Terminal Growth Rate to the self-calculated values if LLM deviates wildly
-        parsed.wacc = auto_ref.wacc;
-        parsed.terminal_growth_rate = auto_ref.terminal_growth_rate;
-        Ok(parsed)
+        let parsed: LlmDcfParams = serde_json::from_str(&cleaned)?;
+
+        Ok(RawDcfOutput {
+            raw_response: raw_content,
+            parsed,
+            auto_wacc: auto_ref.wacc,
+            auto_terminal_growth: auto_ref.terminal_growth_rate,
+            implied_growth_rate: implied_g,
+        })
+    }
+
+    pub async fn chat_completion_raw(
+        &self,
+        model: &str,
+        system_prompt: &str,
+        user_prompt: &str,
+        temperature: f32,
+    ) -> anyhow::Result<String> {
+        if self.config.is_llm_mock() {
+            anyhow::bail!("LLM_API_KEY is mock/unset; cannot execute raw chat completion");
+        }
+        self.send_chat_completion_with_model_and_temp(
+            model,
+            system_prompt,
+            user_prompt,
+            f64::from(temperature),
+        )
+        .await
     }
 
     pub async fn summarize_news(
@@ -208,6 +250,17 @@ WACCと永久成長率は、提供されたCAPM自走算出値（auto_wacc, auto
         system_prompt: &str,
         user_prompt: &str,
     ) -> anyhow::Result<String> {
+        self.send_chat_completion_with_model_and_temp(model_name, system_prompt, user_prompt, 0.2)
+            .await
+    }
+
+    async fn send_chat_completion_with_model_and_temp(
+        &self,
+        model_name: &str,
+        system_prompt: &str,
+        user_prompt: &str,
+        temperature: f64,
+    ) -> anyhow::Result<String> {
         let url = format!("{}/chat/completions", self.config.llm_api_base_url);
         let resolved_model = if self
             .config
@@ -231,7 +284,7 @@ WACCと永久成長率は、提供されたCAPM自走算出値（auto_wacc, auto
                     content: user_prompt.to_string(),
                 },
             ],
-            temperature: 0.2,
+            temperature,
         };
 
         let resp = self

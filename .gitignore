@@ -9,3 +9,6 @@ target/
 # Playwright
 test-results/
 playwright-report/
+
+# LLM evaluation local outputs
+evals/results/

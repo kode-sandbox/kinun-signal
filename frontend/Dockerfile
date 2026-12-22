@@ -13,14 +13,16 @@ FROM node:26-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
-# The npm bundled with the base image carries HIGH vulnerabilities in its
-# own dependencies (Issue #23). The runner only invokes npm for
-# `npm run start`, so upgrade npm in place to a patched release.
-RUN npm install -g npm@11.21.2
+# The npm bundled with the base image carries tar 7.5.22 with HIGH
+# vulnerabilities (Issue #23), and no published npm release bundles tar >= 8
+# yet (11.21.2 and 12.2.3 both bundle 7.5.22). The runner only starts Next.js
+# and never installs packages, so remove npm/corepack from the runtime image
+# and start the server directly with node.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 COPY --from=builder --chown=node:node /app/public ./public
 COPY --from=builder --chown=node:node /app/.next ./.next
 COPY --from=builder --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/package.json ./package.json
 USER node
 EXPOSE 3000
-CMD ["npm", "run", "start"]
+CMD ["node", "node_modules/next/dist/bin/next", "start"]

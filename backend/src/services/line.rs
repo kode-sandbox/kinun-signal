@@ -21,6 +21,7 @@ pub struct LineClient {
     http: Client,
     config: AppConfig,
     oauth_token_cache: Arc<RwLock<Option<String>>>,
+    oauth_token_url: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -99,60 +100,82 @@ impl LineClient {
                 .unwrap_or_default(),
             config,
             oauth_token_cache: Arc::new(RwLock::new(None)),
+            oauth_token_url: "https://api.line.me/v2/oauth/accessToken".to_string(),
         }
     }
 
-    /// Resolve a valid channel access token. Uses `line_channel_access_token`
-    /// if present, otherwise requests a short-lived token using OAuth
-    /// client_credentials with `line_channel_id` and `line_channel_secret`.
+    /// Resolve a valid channel access token. Prefers a short-lived token via
+    /// OAuth client_credentials whenever `line_channel_id` and
+    /// `line_channel_secret` are configured, falling back to
+    /// `line_channel_access_token` if OAuth issuance fails or OAuth
+    /// credentials are absent.
     async fn get_access_token(&self) -> Result<String, String> {
-        if !crate::config::is_mock_or_empty(&self.config.line_channel_access_token) {
+        let has_oauth = !crate::config::is_mock_or_empty(&self.config.line_channel_id)
+            && !crate::config::is_mock_or_empty(&self.config.line_channel_secret);
+        let has_static = !crate::config::is_mock_or_empty(&self.config.line_channel_access_token);
+
+        if has_oauth {
+            {
+                let cache = self.oauth_token_cache.read().await;
+                if let Some(token) = cache.as_ref() {
+                    return Ok(token.clone());
+                }
+            }
+
+            let oauth_result: Result<String, String> = async {
+                let params = [
+                    ("grant_type", "client_credentials"),
+                    ("client_id", self.config.line_channel_id.trim()),
+                    ("client_secret", self.config.line_channel_secret.trim()),
+                ];
+                let resp = self
+                    .http
+                    .post(&self.oauth_token_url)
+                    .form(&params)
+                    .send()
+                    .await
+                    .map_err(|e| format!("OAuth request error: {e}"))?;
+
+                if !resp.status().is_success() {
+                    let status = resp.status();
+                    let body = resp.text().await.unwrap_or_default();
+                    return Err(format!("OAuth failed with {status}: {body}"));
+                }
+
+                #[derive(serde::Deserialize)]
+                struct TokenResponse {
+                    access_token: String,
+                }
+
+                let token_resp: TokenResponse = resp
+                    .json()
+                    .await
+                    .map_err(|e| format!("Failed to parse token response: {e}"))?;
+
+                Ok(token_resp.access_token)
+            }
+            .await;
+
+            match oauth_result {
+                Ok(token) => {
+                    let mut cache = self.oauth_token_cache.write().await;
+                    *cache = Some(token.clone());
+                    return Ok(token);
+                }
+                Err(e) => {
+                    if has_static {
+                        warn!(
+                            "LINE OAuth token request failed ({e}); falling back to static channel access token"
+                        );
+                        return Ok(self.config.line_channel_access_token.clone());
+                    }
+                    return Err(e);
+                }
+            }
+        }
+
+        if has_static {
             return Ok(self.config.line_channel_access_token.clone());
-        }
-
-        // Check cached token
-        {
-            let cache = self.oauth_token_cache.read().await;
-            if let Some(token) = cache.as_ref() {
-                return Ok(token.clone());
-            }
-        }
-
-        if !crate::config::is_mock_or_empty(&self.config.line_channel_id)
-            && !crate::config::is_mock_or_empty(&self.config.line_channel_secret)
-        {
-            let params = [
-                ("grant_type", "client_credentials"),
-                ("client_id", self.config.line_channel_id.trim()),
-                ("client_secret", self.config.line_channel_secret.trim()),
-            ];
-            let resp = self
-                .http
-                .post("https://api.line.me/v2/oauth/accessToken")
-                .form(&params)
-                .send()
-                .await
-                .map_err(|e| format!("OAuth request error: {e}"))?;
-
-            if !resp.status().is_success() {
-                let status = resp.status();
-                let body = resp.text().await.unwrap_or_default();
-                return Err(format!("OAuth failed with {status}: {body}"));
-            }
-
-            #[derive(serde::Deserialize)]
-            struct TokenResponse {
-                access_token: String,
-            }
-
-            let token_resp: TokenResponse = resp
-                .json()
-                .await
-                .map_err(|e| format!("Failed to parse token response: {e}"))?;
-
-            let mut cache = self.oauth_token_cache.write().await;
-            *cache = Some(token_resp.access_token.clone());
-            return Ok(token_resp.access_token);
         }
 
         Err("No valid LINE access token or OAuth credentials configured".to_string())
@@ -377,5 +400,76 @@ mod tests {
         // With broadcast keyword -> broadcast
         config.line_user_id = "broadcast".to_string();
         assert!(config.is_line_broadcast());
+    }
+
+    fn base_config() -> crate::config::AppConfig {
+        crate::config::AppConfig {
+            database_url: "postgres://localhost/test".to_string(),
+            backend_port: 8080,
+            enable_internal_scheduler: false,
+            fmp_api_key: "mock_fmp_key".to_string(),
+            llm_api_base_url: "http://localhost".to_string(),
+            llm_api_key: "mock_llm_key".to_string(),
+            llm_model: "neon".to_string(),
+            llm_news_model: "flash".to_string(),
+            line_channel_id: "mock_channel_id".to_string(),
+            line_channel_secret: "mock_channel_secret".to_string(),
+            line_channel_access_token: "mock_line_token".to_string(),
+            line_user_id: "mock_line_user_id".to_string(),
+            jquants_api_key: "mock_jquants_api_key".to_string(),
+            edinet_api_key: "mock_edinet_api_key".to_string(),
+        }
+    }
+
+    #[tokio::test]
+    async fn oauth_token_preferred_over_static_when_both_configured() {
+        let mut config = base_config();
+        config.line_channel_id = "real-channel-id".to_string();
+        config.line_channel_secret = "real-channel-secret".to_string();
+        config.line_channel_access_token = "static-token".to_string();
+
+        let client = super::LineClient::new(config);
+        *client.oauth_token_cache.write().await = Some("oauth-token".to_string());
+
+        let token = client.get_access_token().await;
+        assert_eq!(token, Ok("oauth-token".to_string()));
+    }
+
+    #[tokio::test]
+    async fn static_token_used_when_oauth_credentials_absent() {
+        let mut config = base_config();
+        config.line_channel_access_token = "static-token".to_string();
+
+        let client = super::LineClient::new(config);
+
+        let token = client.get_access_token().await;
+        assert_eq!(token, Ok("static-token".to_string()));
+    }
+
+    #[tokio::test]
+    async fn static_token_fallback_when_oauth_issuance_fails() {
+        let mut config = base_config();
+        config.line_channel_id = "real-channel-id".to_string();
+        config.line_channel_secret = "real-channel-secret".to_string();
+        config.line_channel_access_token = "static-token".to_string();
+
+        let mut client = super::LineClient::new(config);
+        client.oauth_token_url = "http://127.0.0.1:1/oauth".to_string();
+
+        let token = client.get_access_token().await;
+        assert_eq!(token, Ok("static-token".to_string()));
+    }
+
+    #[tokio::test]
+    async fn oauth_error_surfaces_when_no_static_fallback() {
+        let mut config = base_config();
+        config.line_channel_id = "real-channel-id".to_string();
+        config.line_channel_secret = "real-channel-secret".to_string();
+
+        let mut client = super::LineClient::new(config);
+        client.oauth_token_url = "http://127.0.0.1:1/oauth".to_string();
+
+        let result = client.get_access_token().await;
+        assert!(result.is_err());
     }
 }

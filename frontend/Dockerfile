@@ -13,6 +13,10 @@ FROM node:26-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
+# The published alpine image lags Alpine security updates; upgrade the
+# base packages at build time so Trivy stays green between image
+# refreshes (e.g. busybox CVE-2026-124747).
+RUN apk upgrade --no-cache
 # The npm bundled with the base image carries tar 7.5.22 with HIGH
 # vulnerabilities (Issue #23), and no published npm release bundles tar >= 8
 # yet (11.21.2 and 12.2.3 both bundle 7.5.22). The runner only starts Next.js

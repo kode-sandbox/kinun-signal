@@ -587,22 +587,22 @@ pub async fn execute_daily_check(state: &AppState) -> anyhow::Result<JobSummaryR
                 alerts_triggered += 1;
                 messages.push(alert_msg.clone());
                 sections.push(("UNDERVALUED", alert_msg));
+
+                let news = fmp.fetch_news(&w.ticker).await;
+                let summary_ja = llm
+                    .summarize_news(&w.ticker, &w.company_name, &news)
+                    .await;
+
+                let news_msg = format!(
+                    "📰【モーニングニュース要約】{} ({})\n現在株価: ${:.2} / 理論株価(Base): ${:.2} ({:+.2}%)\n\n{}",
+                    w.company_name, w.ticker, fin.current_price, tp.base_price, div_rate, summary_ja
+                );
+                line.log_only(&pool, &w.ticker, "NEWS_SUMMARY", &news_msg)
+                    .await?;
+                alerts_triggered += 1;
+                messages.push(news_msg.clone());
+                sections.push(("NEWS_SUMMARY", news_msg));
             }
-
-            let news = fmp.fetch_news(&w.ticker).await;
-            let summary_ja = llm
-                .summarize_news(&w.ticker, &w.company_name, &news)
-                .await;
-
-            let news_msg = format!(
-                "📰【モーニングニュース要約】{} ({})\n現在株価: ${:.2} / 理論株価(Base): ${:.2} ({:+.2}%)\n\n{}",
-                w.company_name, w.ticker, fin.current_price, tp.base_price, div_rate, summary_ja
-            );
-            line.log_only(&pool, &w.ticker, "NEWS_SUMMARY", &news_msg)
-                .await?;
-            alerts_triggered += 1;
-            messages.push(news_msg.clone());
-            sections.push(("NEWS_SUMMARY", news_msg));
 
             Ok((idx, alerts_triggered, messages, sections))
         });
@@ -631,10 +631,9 @@ pub async fn execute_daily_check(state: &AppState) -> anyhow::Result<JobSummaryR
     }
 
     // One LINE push per run instead of one per ticker per alert type.
-    if !messages.is_empty() {
-        let digest = build_daily_digest(today, watchlists.len(), &undervalued_msgs, &news_msgs);
-        state.line.push_digest(&digest).await;
-    }
+    // Always push a digest, even header-only when nothing triggered.
+    let digest = build_daily_digest(today, watchlists.len(), &undervalued_msgs, &news_msgs);
+    state.line.push_digest(&digest).await;
 
     Ok(JobSummaryResponse {
         job_name: "daily-check".to_string(),
@@ -811,5 +810,15 @@ mod tests {
         assert!(digest.contains("割安アラート: 0件 / ニュース要約: 1件"));
         assert!(!digest.contains("━━ 🚨 割安アラート ━━"));
         assert!(digest.contains("━━ 📰 ニュース要約 ━━"));
+    }
+
+    #[test]
+    fn digest_with_no_triggers_omits_all_sections_and_shows_zero_counts() {
+        let digest = build_daily_digest(today(), 4, &[], &[]);
+        assert!(digest.starts_with("📬"));
+        assert!(digest.contains("2026-11-08（4銘柄チェック）"));
+        assert!(digest.contains("割安アラート: 0件 / ニュース要約: 0件"));
+        assert!(!digest.contains("━━ 🚨 割安アラート ━━"));
+        assert!(!digest.contains("━━ 📰 ニュース要約 ━━"));
     }
 }
